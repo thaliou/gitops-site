@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plateforme GitOps : ArgoCD, Tekton, Gatekeeper | Aliou THIAM</title>
+<meta name="description" content="Projet DevOps réalisé de bout en bout : CI Tekton, déploiement continu ArgoCD (App of Apps), politiques OPA Gatekeeper et auto-remédiation sur Kubernetes. Toutes les étapes, commandes et captures.">
+<meta property="og:title" content="Plateforme GitOps : ArgoCD + Tekton + OPA Gatekeeper">
+<meta property="og:description" content="Git décide, le cluster applique. Projet DevOps documenté étape par étape, par Aliou THIAM.">
+<meta property="og:image" content="https://gitops.aliou-thiam.info/assets/diagramme-gitops.png">
+<meta property="og:url" content="https://gitops.aliou-thiam.info/">
+<meta property="og:type" content="article">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#F3F5F8;
+    --paper-2:#E8ECF2;
+    --ink:#172238;
+    --muted:#566174;
+    --rule:#CBD3DE;
+    --sync:#1D7A4F;
+    --sync-bg:#E2F2EA;
+    --drift:#B42318;
+    --drift-bg:#FBE7E5;
+    --wait:#8F5B00;
+    --wait-bg:#FBF0DA;
+    --code-fg:#E4E9F1;
+    --sans:"Schibsted Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono:"JetBrains Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
+    --measure:68ch;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+  body{margin:0;background:var(--paper);color:var(--ink);font:400 1.0625rem/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+  a{color:var(--ink);text-decoration-thickness:1px;text-underline-offset:3px}
+  a:hover{color:var(--sync)}
+  :focus-visible{outline:3px solid var(--sync);outline-offset:3px;border-radius:2px}
+  .wrap{max-width:1120px;margin:0 auto;padding:0 24px}
+
+  /* ---------- top bar ---------- */
+  .top{border-bottom:1px solid var(--rule)}
+  .top .wrap{display:flex;justify-content:space-between;align-items:center;gap:16px;padding-top:14px;padding-bottom:14px;flex-wrap:wrap}
+  .top strong{font-weight:700;letter-spacing:-.01em}
+  .top nav{display:flex;gap:20px;font-size:.95rem;flex-wrap:wrap}
+  .top nav a{text-decoration:none;color:var(--muted)}
+  .top nav a:hover{color:var(--ink);text-decoration:underline}
+
+  /* ---------- hero ---------- */
+  .hero{padding:64px 0 56px}
+  .hero-grid{display:grid;grid-template-columns:1.05fr 1fr;gap:56px;align-items:start}
+  h1{font-weight:800;font-size:clamp(2.4rem,5.2vw,4.1rem);line-height:1.02;letter-spacing:-.035em;margin:0 0 24px;max-width:14ch}
+  .lede{font-size:1.2rem;line-height:1.55;color:var(--muted);max-width:52ch;margin:0 0 28px}
+  .stack{list-style:none;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:8px}
+  .stack li{border:1px solid var(--ink);padding:3px 10px;border-radius:999px;font-size:.9rem;font-weight:500}
+  .repo-links{margin:24px 0 0;font-size:.98rem}
+  .repo-links a{font-family:var(--mono);font-size:.92rem}
+
+  /* reconciliation widget */
+  .recon{background:#fff;border:1px solid var(--ink);border-radius:6px;padding:22px}
+  .recon-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;gap:12px;flex-wrap:wrap}
+  .recon-head h2{font-size:1rem;margin:0;font-weight:700}
+  .status{font-family:var(--mono);font-size:.82rem;font-weight:600;padding:4px 10px;border-radius:4px;background:var(--sync-bg);color:var(--sync);transition:background-color .25s,color .25s}
+  .status.drift{background:var(--drift-bg);color:var(--drift)}
+  .status.wait{background:var(--wait-bg);color:var(--wait)}
+  .panes{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .pane{background:var(--ink);color:var(--code-fg);border-radius:4px;padding:14px 14px 16px;font:400 .8rem/1.75 var(--mono);overflow-x:auto}
+  .pane h3{font:600 .8rem/1 var(--sans);color:#9FB0C8;margin:0 0 10px;letter-spacing:.01em}
+  .pane .k{color:#9FB0C8}
+  .pane div{white-space:nowrap}
+  .pane .v{padding:0 3px;border-radius:2px;transition:background-color .3s,color .3s}
+  .pane .v.bad{background:var(--drift);color:#fff}
+  .pane .v.good{background:var(--sync);color:#fff}
+  .recon-log{min-height:3.2em;margin:14px 0 16px;font-size:.95rem;color:var(--muted)}
+  .recon-actions{display:flex;gap:10px;flex-wrap:wrap}
+  button{font:600 .95rem var(--sans);border-radius:4px;padding:9px 14px;cursor:pointer;border:1px solid var(--ink);background:var(--ink);color:#fff}
+  button.ghost{background:transparent;color:var(--ink)}
+  button:hover{background:var(--sync);border-color:var(--sync);color:#fff}
+  button:disabled{opacity:.5;cursor:default}
+  button:disabled:hover{background:var(--ink);border-color:var(--ink)}
+  button.ghost:disabled:hover{background:transparent;color:var(--ink)}
+
+  /* ---------- sections ---------- */
+  section.block{padding:64px 0;border-top:1px solid var(--rule)}
+  h2.title{font-size:clamp(1.7rem,3vw,2.3rem);line-height:1.1;letter-spacing:-.025em;margin:0 0 16px;font-weight:800;max-width:24ch}
+  .intro{max-width:var(--measure);color:var(--muted);font-size:1.1rem;margin:0 0 32px}
+  p{max-width:var(--measure)}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:40px}
+  .roles{list-style:none;padding:0;margin:0}
+  .roles li{padding:14px 0;border-bottom:1px solid var(--rule);display:grid;grid-template-columns:9.5rem 1fr;gap:16px}
+  .roles li:first-child{border-top:1px solid var(--rule)}
+  .roles b{font-weight:700}
+  .roles span{color:var(--muted)}
+  figure{margin:28px 0}
+  figure[data-shot] img{width:100%;max-width:100%}
+  figure[data-shot] a{display:block;cursor:zoom-in}
+  figure img{display:block;width:auto;max-width:100%;height:auto;border:1px solid var(--rule);border-radius:4px;background:#fff}
+  figcaption{font-size:.93rem;color:var(--muted);margin-top:10px;max-width:var(--measure)}
+  figcaption b{color:var(--ink)}
+  main{counter-reset:fig}
+  figure{counter-increment:fig}
+  figcaption::before{content:"Figure " counter(fig) ". ";font-weight:700;color:var(--ink)}
+
+  /* ---------- steps rail ---------- */
+  .steps{list-style:none;margin:0;padding:0;counter-reset:step}
+  .step{position:relative;padding:0 0 64px 72px}
+  .step::before{content:"";position:absolute;left:21px;top:46px;bottom:0;width:2px;background:var(--rule)}
+  .step:last-child::before{display:none}
+  .node{position:absolute;left:0;top:0;width:44px;height:44px;border-radius:50%;background:var(--paper);border:2px solid var(--ink);display:grid;place-items:center;font:700 1rem var(--mono)}
+  .step h3{font-size:1.55rem;line-height:1.2;letter-spacing:-.02em;margin:6px 0 12px;font-weight:800}
+  .goal{font-size:1.08rem;margin:0 0 20px}
+  .step h4{font-size:1.05rem;margin:28px 0 8px;font-weight:700}
+
+  /* commands */
+  .cmd{margin:14px 0 6px;position:relative}
+  .cmd pre{margin:0;background:var(--ink);color:var(--code-fg);padding:16px 72px 16px 18px;border-radius:4px;overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:400 .9rem/1.6 var(--mono)}
+  .cmd pre .c{color:#8C9BB3}
+  .cmd pre code{background:none;padding:0;border-radius:0;font-size:inherit;color:inherit}
+  .copy{position:absolute;top:8px;right:8px;font:600 .78rem var(--sans);padding:5px 9px;background:#2A3854;border-color:#3A4A6A}
+  .copy:hover{background:var(--sync);border-color:var(--sync)}
+  .explain{margin:8px 0 18px;padding:0 0 0 18px;max-width:var(--measure);font-size:.98rem}
+  .explain li{margin:4px 0}
+  code{font-family:var(--mono);font-size:.88em;background:var(--paper-2);padding:1px 5px;border-radius:3px}
+  .key{border-left:3px solid var(--sync);background:#fff;padding:14px 18px;margin:22px 0;max-width:var(--measure)}
+  .key p{margin:0}
+  .key b{color:var(--sync)}
+
+  /* missing capture placeholder */
+  .shot-missing{border:2px dashed var(--wait);background:var(--wait-bg);color:var(--wait);border-radius:4px;padding:28px 22px;font-size:.95rem}
+  .shot-missing code{background:#fff}
+
+  /* troubleshooting */
+  .issues{display:grid;gap:0}
+  .issue{display:grid;grid-template-columns:1fr 1fr;gap:32px;padding:24px 0;border-bottom:1px solid var(--rule)}
+  .issue:first-child{border-top:1px solid var(--rule)}
+  .issue h3{font-size:1.1rem;margin:0 0 6px}
+  .issue p{margin:0;color:var(--muted)}
+  .issue .fix p{color:var(--ink)}
+  .sym{font-family:var(--mono);font-size:.85rem;color:var(--drift);display:block;margin-bottom:6px;word-break:break-word}
+
+  .skills{columns:2;column-gap:40px;padding-left:18px;max-width:900px}
+  .skills li{margin:0 0 10px;break-inside:avoid}
+
+  footer{border-top:1px solid var(--rule);padding:40px 0 56px;color:var(--muted);font-size:.95rem}
+  footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+
+  @media (max-width:880px){
+    .hero-grid,.two,.issue{grid-template-columns:1fr;gap:28px}
+    .hero{padding-top:40px}
+    .skills{columns:1}
+  }
+  @media (max-width:560px){
+    .panes{grid-template-columns:1fr}
+    .step{padding-left:0}
+    .step::before{display:none}
+    .node{position:static;margin-bottom:8px}
+    .roles li{grid-template-columns:1fr;gap:2px}
+  }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <strong>Aliou THIAM</strong>
+    <nav aria-label="Sections">
+      <a href="#architecture">Architecture</a>
+      <a href="#etapes">Les étapes</a>
+      <a href="#difficultes">Difficultés</a>
+      <a href="#competences">Compétences</a>
+      <a href="https://aliou-thiam.info/">Portfolio</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<!-- ================= HERO ================= -->
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <h1>Git décide, le cluster applique.</h1>
+      <p class="lede">J'ai construit une plateforme GitOps complète sur Kubernetes : la CI Tekton fabrique l'image, ArgoCD déploie ce que dit Git, OPA Gatekeeper refuse ce qui enfreint les règles, et toute modification manuelle du cluster est annulée automatiquement. Cette page détaille chaque étape, chaque commande et le résultat obtenu.</p>
+      <ul class="stack" aria-label="Technologies">
+        <li>Kubernetes (kind)</li><li>ArgoCD</li><li>Tekton</li><li>OPA Gatekeeper</li><li>Helm</li><li>Kaniko</li><li>Docker</li><li>GitHub</li><li>WSL2</li>
+      </ul>
+      <p class="repo-links">Code source :
+        <a href="https://github.com/thaliou/gitops-app">thaliou/gitops-app</a> et
+        <a href="https://github.com/thaliou/gitops-env">thaliou/gitops-env</a>
+      </p>
+    </div>
+
+    <div class="recon" aria-labelledby="recon-title">
+      <div class="recon-head">
+        <h2 id="recon-title">Le principe, en direct</h2>
+        <span class="status" id="recon-status" role="status">Synced</span>
+      </div>
+      <div class="panes">
+        <div class="pane">
+          <h3>Dans Git (état désiré)</h3>
+          <div><span class="k">replicas:</span> <span class="v">2</span></div>
+          <div><span class="k">image:</span> <span class="v">demo-api:103b1f0</span></div>
+          <div><span class="k">owner:</span> <span class="v">aliou-thiam</span></div>
+        </div>
+        <div class="pane">
+          <h3>Dans le cluster (état réel)</h3>
+          <div><span class="k">replicas:</span> <span class="v" id="live-replicas">2</span></div>
+          <div><span class="k">image:</span> <span class="v" id="live-image">demo-api:103b1f0</span></div>
+          <div><span class="k">owner:</span> <span class="v" id="live-owner">aliou-thiam</span></div>
+        </div>
+      </div>
+      <p class="recon-log" id="recon-log" aria-live="polite">Le cluster correspond exactement à Git. Essayez de le modifier.</p>
+      <div class="recon-actions">
+        <button type="button" id="btn-drift">Modifier le cluster à la main</button>
+        <button type="button" class="ghost" id="btn-latest">Déployer nginx:latest</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= ARCHITECTURE ================= -->
+<section class="block" id="architecture">
+  <div class="wrap">
+    <h2 class="title">Comment les pièces s'emboîtent</h2>
+    <p class="intro">Deux dépôts Git, un cluster Kubernetes et une règle simple : personne ne modifie le cluster directement. La CI écrit dans Git, ArgoCD lit Git, Gatekeeper filtre ce qui entre.</p>
+    <figure>
+      <img src="assets/diagramme-gitops.png" alt="Diagramme du flux GitOps : le développeur pousse dans gitops-app, Tekton teste, construit l'image et met à jour gitops-env, ArgoCD tire gitops-env et applique les manifestes, Gatekeeper admet ou refuse, selfHeal corrige les dérives." width="2964" height="1564">
+      <figcaption>Le flux complet, du <code>git push</code> au déploiement, avec la boucle d'auto-remédiation.</figcaption>
+    </figure>
+
+    <div class="two">
+      <div>
+        <h3>Le rôle de chaque outil</h3>
+        <ul class="roles">
+          <li><b>Tekton</b><span>La CI, sous forme d'objets Kubernetes : clone, tests, construction de l'image, mise à jour du dépôt env.</span></li>
+          <li><b>Kaniko</b><span>Construit l'image Docker dans un pod, sans démon Docker ni conteneur privilégié.</span></li>
+          <li><b>ArgoCD</b><span>Le CD : compare en continu Git et le cluster, applique les différences, annule les dérives.</span></li>
+          <li><b>OPA Gatekeeper</b><span>Contrôleur d'admission : refuse toute ressource qui ne respecte pas les règles écrites en Rego.</span></li>
+          <li><b>Helm</b><span>Un seul chart pour l'application, des valeurs différentes pour dev et prod.</span></li>
+          <li><b>kind</b><span>Un vrai cluster Kubernetes dans des conteneurs Docker, sur un seul PC.</span></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Pourquoi deux dépôts</h3>
+        <p><code>gitops-app</code> contient ce qu'on construit : le code de l'API, le Dockerfile et la définition de la CI. <code>gitops-env</code> contient ce qui doit tourner : le chart Helm, les valeurs par environnement, les applications ArgoCD et les règles Gatekeeper.</p>
+        <p>Chaque déploiement devient un commit. On obtient donc gratuitement l'historique (qui a déployé quoi, quand), la revue par Pull Request avant la production, et le retour arrière avec un simple <code>git revert</code>.</p>
+        <p>Le modèle est <b>pull</b> : la CI n'a aucun accès au cluster applicatif. C'est ArgoCD, à l'intérieur du cluster, qui va chercher les changements.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= ÉTAPES ================= -->
+<section class="block" id="etapes">
+  <div class="wrap">
+    <h2 class="title">Le projet, étape par étape</h2>
+    <p class="intro">Tout a été réalisé sur un PC Windows avec WSL2 (Ubuntu 24.04) et Docker Desktop, avec 8 Go de RAM alloués à WSL. Chaque commande est expliquée.</p>
+
+    <ol class="steps">
+
+    <!-- 1 -->
+    <li class="step" id="etape-1">
+      <span class="node" aria-hidden="true">1</span>
+      <h3>Préparer le poste : WSL2 et Docker</h3>
+      <p class="goal">Kubernetes a besoin d'un vrai noyau Linux et de Docker. WSL2 fournit le premier, Docker Desktop le second.</p>
+
+      <div class="cmd"><pre><code>wsl -l -v</code></pre></div>
+      <ul class="explain">
+        <li>Liste les distributions Linux installées et leur version de WSL. La colonne <code>VERSION</code> doit valoir 2 : WSL1 n'a pas de noyau Linux réel, Docker n'y tourne pas.</li>
+      </ul>
+
+      <div class="cmd"><pre><code><span class="c"># C:\Users\&lt;moi&gt;\.wslconfig</span>
+[wsl2]
+memory=8GB
+processors=4</code></pre></div>
+      <ul class="explain">
+        <li>Fixe la RAM et le nombre de cœurs alloués à la VM WSL. ArgoCD, Tekton et Gatekeeper ensemble demandent 6 à 8 Go.</li>
+        <li>Les réglages s'appliquent après <code>wsl --shutdown</code>.</li>
+      </ul>
+      <figure data-shot="01-wsl-versions.png" data-what="PowerShell : wsl -l -v avec Ubuntu-24.04 en VERSION 2"><img src="captures/01-wsl-versions.png" alt="Résultat de wsl -l -v : Ubuntu-24.04 en version 2"><figcaption>Ubuntu 24.04 tourne bien sous WSL2.</figcaption></figure>
+      <p>Dans Docker Desktop, l'intégration WSL doit être activée pour Ubuntu : c'est elle qui rend la commande <code>docker</code> disponible dans la distribution. Docker Desktop fait tourner le moteur dans sa propre distribution <code>docker-desktop</code>, et Ubuntu lui parle à travers cette intégration.</p>
+      <figure data-shot="01b-docker-wsl-integration.png" data-what="Docker Desktop : Settings → Resources → WSL integration, interrupteur Ubuntu-24.04 activé"><img src="captures/01b-docker-wsl-integration.png" alt="Docker Desktop, réglage WSL integration activé pour Ubuntu-24.04"><figcaption>Settings → Resources → WSL integration : Ubuntu-24.04 activée.</figcaption></figure>
+
+      <div class="cmd"><pre><code>docker run --rm hello-world
+free -h</code></pre></div>
+      <ul class="explain">
+        <li><code>docker run --rm hello-world</code> lance un conteneur de test et le supprime à la fin (<code>--rm</code>). Il prouve que la commande <code>docker</code> d'Ubuntu parle bien au moteur de Docker Desktop (intégration WSL).</li>
+        <li><code>free -h</code> affiche la mémoire disponible dans WSL, en unités lisibles.</li>
+      </ul>
+      <figure data-shot="02-docker-hello.png" data-what="Ubuntu : docker run --rm hello-world puis free -h"><img src="captures/02-docker-hello.png" alt="Docker affiche Hello from Docker, free -h affiche environ 8 Go"><figcaption>Docker fonctionne dans WSL, avec environ 8 Go de RAM disponibles.</figcaption></figure>
+    </li>
+
+    <!-- 2 -->
+    <li class="step" id="etape-2">
+      <span class="node" aria-hidden="true">2</span>
+      <h3>Installer kind, kubectl, helm et tkn</h3>
+      <p class="goal">Quatre binaires, installés de la même façon : télécharger, rendre exécutable, placer dans <code>/usr/local/bin</code> (un dossier du PATH).</p>
+
+      <div class="cmd"><pre><code>curl -Lo ./kind https://kind.sigs.k8s.io/dl/v0.33.0/kind-linux-amd64
+chmod +x ./kind
+sudo mv ./kind /usr/local/bin/kind</code></pre></div>
+      <ul class="explain">
+        <li><code>curl -L</code> suit les redirections, <code>-o</code> choisit le nom du fichier.</li>
+        <li><code>chmod +x</code> ajoute le droit d'exécution, sans lequel Linux refuse de lancer le fichier.</li>
+      </ul>
+
+      <div class="cmd"><pre><code>curl -LO "https://dl.k8s.io/release/$(curl -Ls https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
+sudo install -m 0755 kubectl /usr/local/bin/kubectl && rm kubectl</code></pre></div>
+      <ul class="explain">
+        <li><code>$( … )</code> exécute d'abord la commande intérieure, qui renvoie le numéro de la dernière version stable. L'URL vise donc toujours la bonne version.</li>
+        <li><code>install -m 0755</code> copie et règle les permissions en une seule commande.</li>
+      </ul>
+
+      <div class="cmd"><pre><code>curl -fsSL -o get_helm.sh https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3
+chmod 700 get_helm.sh && ./get_helm.sh && rm get_helm.sh</code></pre></div>
+      <ul class="explain"><li>Script d'installation officiel de Helm : il détecte le système et installe le bon binaire.</li></ul>
+
+      <div class="cmd"><pre><code>TKN_VERSION=$(curl -s https://api.github.com/repos/tektoncd/cli/releases/latest | grep tag_name | cut -d '"' -f 4)
+curl -LO https://github.com/tektoncd/cli/releases/download/${TKN_VERSION}/tektoncd-cli-${TKN_VERSION#v}_Linux-64bit.deb
+sudo apt install ./tektoncd-cli-${TKN_VERSION#v}_Linux-64bit.deb</code></pre></div>
+      <ul class="explain">
+        <li>L'API GitHub renvoie la dernière version publiée. <code>grep</code> garde la ligne <code>tag_name</code>, <code>cut</code> en extrait la valeur.</li>
+        <li><code>${TKN_VERSION#v}</code> retire le <code>v</code> initial, absent du nom du paquet.</li>
+      </ul>
+      <figure data-shot="03-outils-versions.png" data-what="kind version && kubectl version --client && helm version --short && tkn version"><img src="captures/03-outils-versions.png" alt="Versions de kind, kubectl, helm et tkn"><figcaption>Les quatre outils sont installés.</figcaption></figure>
+    </li>
+
+    <!-- 3 -->
+    <li class="step" id="etape-3">
+      <span class="node" aria-hidden="true">3</span>
+      <h3>Publier les deux dépôts Git</h3>
+      <p class="goal">Créer <code>gitops-app</code> et <code>gitops-env</code> sur GitHub, adapter les URLs du projet à mon compte, puis pousser.</p>
+
+      <div class="cmd"><pre><code>./scripts/personalize.sh thaliou</code></pre></div>
+      <ul class="explain"><li>Remplace le marqueur <code>__GITHUB_USER__</code> dans les manifestes ArgoCD et Tekton, qui pointent alors vers mes dépôts.</li></ul>
+
+      <div class="cmd"><pre><code>sudo apt install -y gh
+gh auth login</code></pre></div>
+      <ul class="explain"><li>GitHub refuse les mots de passe pour <code>git push</code> en HTTPS. Le CLI <code>gh</code> s'authentifie par le navigateur et sert ensuite de gestionnaire d'identifiants à Git.</li></ul>
+
+      <div class="cmd"><pre><code>cd gitops-app
+git init -b main
+git add .
+git commit -m "init: code + CI Tekton"
+git remote add origin https://github.com/thaliou/gitops-app.git
+git push -u origin main</code></pre></div>
+      <ul class="explain">
+        <li><code>git init -b main</code> crée le dépôt local avec la branche <code>main</code>. <code>git add</code> prépare les fichiers, <code>git commit</code> enregistre un instantané.</li>
+        <li><code>git remote add origin</code> déclare le dépôt GitHub. <code>push -u</code> l'envoie et mémorise le lien entre branches locale et distante.</li>
+        <li>Même chose pour <code>gitops-env</code>.</li>
+      </ul>
+      <figure data-shot="04-github-depots.png" data-what="GitHub : les deux dépôts gitops-app et gitops-env (page de ton profil, onglet Repositories)"><img src="captures/04-github-depots.png" alt="Les dépôts gitops-app et gitops-env sur GitHub"><figcaption>Les deux dépôts : le code d'un côté, l'état désiré de l'autre.</figcaption></figure>
+      <figure data-shot="05-arborescence.png" data-what="Terminal : tree -L 3 gitops-env (installer tree avec sudo apt install tree)"><img src="captures/05-arborescence.png" alt="Arborescence du dépôt gitops-env"><figcaption>Le dépôt <code>gitops-env</code> : chart Helm, valeurs par environnement, applications ArgoCD et règles Gatekeeper.</figcaption></figure>
+    </li>
+
+    <!-- 4 -->
+    <li class="step" id="etape-4">
+      <span class="node" aria-hidden="true">4</span>
+      <h3>Installer la plateforme en une commande</h3>
+      <p class="goal">Un script crée le cluster, installe Tekton, ArgoCD et Gatekeeper, puis donne la main à ArgoCD.</p>
+
+      <div class="cmd"><pre><code>export GITHUB_USER=thaliou
+read -rs GITHUB_TOKEN &amp;&amp; export GITHUB_TOKEN
+./scripts/setup.sh</code></pre></div>
+      <ul class="explain">
+        <li><code>export</code> crée une variable d'environnement transmise au script.</li>
+        <li><code>read -rs</code> lit le token sans l'afficher : il n'apparaît ni à l'écran ni dans l'historique du shell.</li>
+      </ul>
+      <p>Le script enchaîne sept étapes :</p>
+      <ol class="explain">
+        <li>un registre Docker local sur <code>localhost:5001</code> ;</li>
+        <li>un cluster kind branché sur ce registre ;</li>
+        <li>Tekton Pipelines ;</li>
+        <li>ArgoCD ;</li>
+        <li>OPA Gatekeeper, avec Helm ;</li>
+        <li>l'image initiale de l'application et le secret Git de la CI ;</li>
+        <li>une seule ressource appliquée à la main : l'application <code>root</code>. Tout le reste viendra de Git.</li>
+      </ol>
+      <figure data-shot="06-setup-cluster.png" data-what="Terminal : début de setup.sh, étapes 1/7 et 2/7 avec la création du cluster kind (lignes ✓ Starting control-plane…)"><img src="captures/06-setup-cluster.png" alt="Création du cluster kind par setup.sh"><figcaption>Création du registre local et du cluster kind.</figcaption></figure>
+      <figure data-shot="07-setup-fin.png" data-what="Terminal : fin de setup.sh (étape 7/7 et encadré « Plateforme installée », mot de passe ArgoCD masqué)"><img src="captures/07-setup-fin.png" alt="Fin du script setup.sh"><figcaption>La plateforme est installée.</figcaption></figure>
+
+      <div class="cmd"><pre><code>kubectl get pods -A</code></pre></div>
+      <ul class="explain"><li><code>-A</code> liste les pods de tous les namespaces : <code>tekton-pipelines</code>, <code>argocd</code>, <code>gatekeeper-system</code>, <code>app-dev</code>, <code>app-prod</code>…</li></ul>
+      <figure data-shot="08-pods-all.png" data-what="Terminal : kubectl get pods -A, tous en Running"><img src="captures/08-pods-all.png" alt="Tous les pods du cluster en Running"><figcaption>Tous les composants tournent.</figcaption></figure>
+    </li>
+
+    <!-- 5 -->
+    <li class="step" id="etape-5">
+      <span class="node" aria-hidden="true">5</span>
+      <h3>App of Apps : ArgoCD prend la main</h3>
+      <p class="goal">L'application <code>root</code> lit le dossier <code>argocd/apps/</code> de <code>gitops-env</code> et crée quatre applications filles : les règles Gatekeeper, la CI, l'application en dev et en prod.</p>
+
+      <div class="cmd"><pre><code>kubectl get applications -n argocd</code></pre></div>
+      <ul class="explain">
+        <li><code>applications</code> est un type d'objet ajouté par ArgoCD (une Custom Resource Definition).</li>
+        <li><b>Synced</b> : le cluster correspond à Git. <b>Healthy</b> : les ressources fonctionnent.</li>
+      </ul>
+      <figure data-shot="09-argocd-apps-cli.png" data-what="Terminal : kubectl get applications -n argocd, 5 lignes Synced / Healthy"><img src="captures/09-argocd-apps-cli.png" alt="Cinq applications ArgoCD Synced et Healthy"><figcaption>Les cinq applications sont synchronisées.</figcaption></figure>
+
+      <div class="cmd"><pre><code>kubectl port-forward svc/argocd-server -n argocd 8080:443</code></pre></div>
+      <ul class="explain"><li>Ouvre un tunnel entre le port 8080 du PC et le service HTTPS d'ArgoCD. L'interface est alors accessible sur <code>https://localhost:8080</code> depuis le navigateur Windows.</li></ul>
+      <figure data-shot="10-argocd-root-tree.png" data-what="Interface ArgoCD : l'application root ouverte, arbre avec ses 4 applications filles"><img src="captures/10-argocd-root-tree.png" alt="Arbre de l'application root dans ArgoCD"><figcaption>Le motif App of Apps : <code>root</code> crée et surveille les quatre applications.</figcaption></figure>
+      <figure data-shot="11-argocd-apps-ui.png" data-what="Interface ArgoCD : page d'accueil avec les tuiles des 5 applications"><img src="captures/11-argocd-apps-ui.png" alt="Liste des applications dans l'interface ArgoCD"><figcaption>Vue d'ensemble dans l'interface ArgoCD.</figcaption></figure>
+
+      <div class="key"><p><b>Ce qu'il faut retenir.</b> Je n'ai appliqué qu'un seul manifeste à la main. Les règles, la CI et les deux environnements viennent tous de Git : pour ajouter une application, il suffit d'ajouter un fichier dans <code>argocd/apps/</code>.</p></div>
+    </li>
+
+    <!-- 6 -->
+    <li class="step" id="etape-6">
+      <span class="node" aria-hidden="true">6</span>
+      <h3>La CI Tekton : du commit à l'image</h3>
+      <p class="goal">Modifier le code, le pousser, puis lancer la pipeline : clone, tests, construction de l'image, mise à jour du dépôt env.</p>
+
+      <div class="cmd"><pre><code>tkn pipeline list -n ci
+tkn task list -n ci</code></pre></div>
+      <ul class="explain"><li>La pipeline et ses quatre tâches sont dans le cluster. Je ne les ai pas créées avec <code>kubectl</code> : c'est ArgoCD qui les a synchronisées depuis <code>gitops-app/tekton/pipeline/</code>. La CI elle-même est gérée en GitOps.</li></ul>
+      <figure data-shot="12-tekton-pipeline-list.png" data-what="Terminal : tkn pipeline list -n ci et tkn task list -n ci"><img src="captures/12-tekton-pipeline-list.png" alt="La pipeline demo-api-ci et ses 4 tâches"><figcaption>La pipeline <code>demo-api-ci</code> et ses quatre tâches.</figcaption></figure>
+
+      <div class="cmd"><pre><code>sed -i 's/Bonjour depuis/Salut depuis/' app/main.py
+git diff
+git commit -am "feat: nouveau message"
+git push</code></pre></div>
+      <ul class="explain"><li><code>git diff</code> montre la modification avant de la valider. <code>commit -a</code> inclut les fichiers déjà suivis qui ont changé.</li></ul>
+      <figure data-shot="13-git-push-code.png" data-what="Terminal : git diff (ligne - Bonjour / + Salut) puis commit et push"><img src="captures/13-git-push-code.png" alt="Modification du code, commit et push"><figcaption>Le changement de code de départ.</figcaption></figure>
+
+      <div class="cmd"><pre><code>kubectl create -f tekton/runs/pipelinerun.yaml
+tkn pipelinerun logs -f -n ci --last</code></pre></div>
+      <ul class="explain">
+        <li>Un <b>PipelineRun</b> est une exécution de la pipeline. On utilise <code>create</code> parce que le fichier utilise <code>generateName</code> : chaque lancement reçoit un nom unique.</li>
+        <li><code>--last -f</code> suit en direct les logs de la dernière exécution.</li>
+      </ul>
+      <div class="cmd"><pre><code>tkn pipelinerun logs -n ci --last | grep -E "Commit cloné|PASSED|passed|Pushing image|Pushed|Mise à jour|Commit poussé"</code></pre></div>
+      <ul class="explain"><li>Les logs complets sont longs (téléchargements de <code>pip</code>, étapes de Kaniko). <code>grep -E</code> ne garde que les lignes clés : le <code>|</code> de l'expression régulière signifie « ou ».</li></ul>
+      <figure data-shot="14-pipelinerun-logs.png" data-what="Terminal : logs tkn avec les 4 étapes (Commit cloné, 2 passed, Pushed kind-registry…, Commit poussé)"><img src="captures/14-pipelinerun-logs.png" alt="Logs des quatre étapes de la pipeline"><figcaption>Extrait filtré des logs : les quatre étapes réussissent, et le SHA du commit (<code>aca8ae3</code>) devient le tag de l'image.</figcaption></figure>
+
+      <div class="cmd"><pre><code>kubectl get pods -n ci -l tekton.dev/pipelineRun=demo-api-ci-run-zppnj</code></pre></div>
+      <ul class="explain">
+        <li>Chaque tâche Tekton est un pod Kubernetes, et chaque étape un conteneur de ce pod : Tekton est « Kubernetes-native ».</li>
+        <li><code>-l</code> filtre par label : Tekton étiquette chaque pod avec le nom de son exécution, ce qui permet d'isoler un PipelineRun précis.</li>
+      </ul>
+      <figure data-shot="15-tekton-pods.png" data-what="Terminal : kubectl get pods -n ci, les 4 pods en Completed"><img src="captures/15-tekton-pods.png" alt="Pods Tekton en Completed"><figcaption>Un pod par tâche, tous terminés avec succès.</figcaption></figure>
+    </li>
+
+    <!-- 7 -->
+    <li class="step" id="etape-7">
+      <span class="node" aria-hidden="true">7</span>
+      <h3>La CI écrit dans Git, ArgoCD déploie</h3>
+      <p class="goal">La dernière tâche de la CI ne déploie rien : elle modifie le tag d'image dans <code>gitops-env</code>. ArgoCD voit le commit et met le cluster à jour.</p>
+      <figure data-shot="16-github-commit-ci.png" data-what="GitHub : historique de gitops-env avec le commit « ci: demo-api <sha> -> envs/dev » de tekton-ci (ouvrir le commit pour montrer le diff du tag)"><img src="captures/16-github-commit-ci.png" alt="Commit de tekton-ci dans gitops-env"><figcaption>Le commit automatique de la CI : seule la ligne <code>tag:</code> change.</figcaption></figure>
+      <figure data-shot="17-argocd-dev-sync.png" data-what="Interface ArgoCD : demo-api-dev après Refresh, nouvelle révision synchronisée"><img src="captures/17-argocd-dev-sync.png" alt="ArgoCD synchronise demo-api-dev"><figcaption>ArgoCD a appliqué le commit de la CI : le nouveau ReplicaSet porte les 2 pods, l'ancien est vide mais conservé pour un éventuel retour arrière.</figcaption></figure>
+
+      <div class="cmd"><pre><code>kubectl get pods -n app-dev -w</code></pre></div>
+      <ul class="explain"><li><code>-w</code> suit les changements en direct. Les nouveaux pods démarrent avant l'arrêt des anciens : c'est le <b>rolling update</b>, une mise à jour sans coupure.</li></ul>
+      <figure data-shot="18-rolling-update.png" data-what="Terminal : kubectl get pods -n app-dev -w pendant le remplacement (ContainerCreating, Running, Terminating)"><img src="captures/18-rolling-update.png" alt="Rolling update des pods"><figcaption>Rolling update en direct : chaque nouveau pod est <code>Running</code> avant qu'un ancien passe en <code>Terminating</code>.</figcaption></figure>
+
+      <div class="cmd"><pre><code>kubectl port-forward svc/demo-api -n app-dev 9090:80
+curl -s localhost:9090 | python3 -m json.tool</code></pre></div>
+      <ul class="explain">
+        <li>Le champ <code>version</code> renvoyé par l'API est le SHA du commit : on sait exactement quel code tourne.</li>
+        <li><code>python3 -m json.tool</code> met la réponse JSON en forme.</li>
+      </ul>
+      <figure data-shot="19-curl-dev.png" data-what="Terminal : curl localhost:9090 avec message « Salut depuis… » et version = SHA"><img src="captures/19-curl-dev.png" alt="Réponse de l'API en dev"><figcaption>Le nouveau code tourne en dev, sans aucun <code>kubectl apply</code>.</figcaption></figure>
+
+      <h4>Le Service répartit la charge</h4>
+      <p>Un <code>port-forward</code> se branche sur un seul pod : il ne montre pas la répartition de charge. Pour la voir, il faut interroger le Service depuis l'intérieur du cluster, avec un pod client temporaire.</p>
+      <div class="cmd"><pre><code>kubectl run testeur --rm -i --restart=Never --image=curlimages/curl:8.11.1 -- \
+  sh -c 'sleep 3; for i in 1 2 3 4 5 6; do curl -s demo-api.app-dev; echo; done'</code></pre></div>
+      <ul class="explain">
+        <li><code>--rm</code> supprime le pod à la fin, <code>--restart=Never</code> en fait un pod à usage unique, <code>-i</code> affiche sa sortie.</li>
+        <li><code>demo-api.app-dev</code> est le nom DNS interne du Service (<code>&lt;service&gt;.&lt;namespace&gt;</code>), résolu par CoreDNS.</li>
+        <li>Le pod est lancé dans <code>default</code>, où Gatekeeper ne s'applique pas : dans <code>app-dev</code>, l'image externe serait refusée.</li>
+      </ul>
+      <figure data-shot="19b-service-load-balancing.png" data-what="Terminal : 6 réponses dont le champ pod alterne entre les deux pods"><img src="captures/19b-service-load-balancing.png" alt="Six réponses de l'API venant alternativement des deux pods"><figcaption>Les réponses viennent tantôt d'un pod, tantôt de l'autre : le Service répartit les requêtes au hasard.</figcaption></figure>
+    </li>
+
+    <!-- 8 -->
+    <li class="step" id="etape-8">
+      <span class="node" aria-hidden="true">8</span>
+      <h3>Promouvoir en production par Pull Request</h3>
+      <p class="goal">La production ne bouge que si quelqu'un relit et accepte le changement. La Pull Request joue le rôle de validation humaine.</p>
+
+      <div class="cmd"><pre><code>cd gitops-env &amp;&amp; git pull
+git checkout -b promote-prod
+TAG=$(grep 'tag:' envs/dev/values.yaml | awk '{print $2}' | tr -d '"')
+sed -i "s/^\([[:space:]]*tag:\).*/\1 \"$TAG\"/" envs/prod/values.yaml
+git commit -am "release: promotion $TAG en prod"
+git push -u origin promote-prod
+env -u GITHUB_TOKEN gh pr create --fill --base main</code></pre></div>
+      <ul class="explain">
+        <li><code>git pull</code> récupère d'abord le commit de la CI.</li>
+        <li><code>checkout -b</code> crée une branche dédiée à la promotion.</li>
+        <li><code>awk</code> extrait la valeur du tag en dev, <code>tr -d '"'</code> retire les guillemets, puis <code>sed</code> l'écrit dans les valeurs de prod.</li>
+        <li><code>gh pr create --fill</code> ouvre la Pull Request avec le message du commit. <code>env -u GITHUB_TOKEN</code> retire le token de la CI pour cette seule commande : il n'a pas le droit de créer des Pull Requests, et <code>gh</code> utilise alors mon propre compte.</li>
+      </ul>
+      <figure data-shot="20-pr-promotion.png" data-what="GitHub : la Pull Request ouverte, onglet Files changed montrant envs/prod/values.yaml"><img src="captures/20-pr-promotion.png" alt="Pull Request de promotion en production"><figcaption>La Pull Request de promotion, relue puis fusionnée : un seul fichier, une seule ligne.</figcaption></figure>
+      <figure data-shot="21-argocd-prod.png" data-what="Interface ArgoCD : demo-api-prod synchronisé après la fusion de la PR"><img src="captures/21-argocd-prod.png" alt="ArgoCD synchronise demo-api-prod"><figcaption>Après la fusion, ArgoCD déploie le commit de merge en production : 3 nouveaux pods.</figcaption></figure>
+      <figure data-shot="22-curl-prod.png" data-what="Terminal : port-forward sur app-prod puis curl, même version qu'en dev, environment = prod"><img src="captures/22-curl-prod.png" alt="Réponse de l'API en production"><figcaption>La même image qu'en dev tourne en production : on promeut un artefact, on ne le reconstruit pas.</figcaption></figure>
+    </li>
+
+    <!-- 9 -->
+    <li class="step" id="etape-9">
+      <span class="node" aria-hidden="true">9</span>
+      <h3>Gatekeeper : des règles que personne ne contourne</h3>
+      <p class="goal">Quatre règles écrites en Rego s'appliquent aux namespaces de l'application : pas de tag <code>latest</code>, labels obligatoires, limites CPU et mémoire obligatoires, images uniquement depuis le registre interne.</p>
+
+      <div class="cmd"><pre><code>kubectl get constraint</code></pre></div>
+      <ul class="explain"><li>Un <b>ConstraintTemplate</b> contient la logique (le code Rego). Une <b>Constraint</b> l'active, avec ses paramètres et sa portée. Les deux sont versionnés dans <code>gitops-env/policies/</code> et synchronisés par ArgoCD.</li></ul>
+      <figure data-shot="23-constraints.png" data-what="Terminal : kubectl get constraint, les 4 contraintes avec ENFORCEMENT-ACTION deny"><img src="captures/23-constraints.png" alt="Les quatre contraintes Gatekeeper"><figcaption>Les quatre contraintes actives, en mode <code>deny</code>. Zéro violation : tout ce qui tourne respecte les règles.</figcaption></figure>
+
+      <h4>Refus à l'entrée du cluster</h4>
+      <div class="cmd"><pre><code>kubectl run test --image=nginx:latest -n app-dev
+kubectl create deployment sauvage --image=localhost:5001/demo-api:init -n app-dev</code></pre></div>
+      <ul class="explain">
+        <li>Le premier pod enfreint trois règles à la fois : tag <code>latest</code>, registre externe, aucune limite de ressources.</li>
+        <li>Le Deployment vient du bon registre mais n'a ni labels obligatoires ni limites.</li>
+      </ul>
+      <figure data-shot="24-deny-pod-latest.png" data-what="Terminal : kubectl run test --image=nginx:latest refusé, avec les messages [no-latest-tag] [only-internal-registry] [containers-must-have-limits]"><img src="captures/24-deny-pod-latest.png" alt="Gatekeeper refuse un pod nginx:latest"><figcaption>Un seul pod, trois règles enfreintes, quatre messages : Gatekeeper renvoie toutes les violations d'un coup.</figcaption></figure>
+      <figure data-shot="25-deny-deployment.png" data-what="Terminal : kubectl create deployment sauvage refusé (labels manquants + limites)"><img src="captures/25-deny-deployment.png" alt="Gatekeeper refuse un Deployment sans labels"><figcaption>Les labels de traçabilité sont obligatoires.</figcaption></figure>
+
+      <h4>Même un commit dans Git ne passe pas</h4>
+      <div class="cmd"><pre><code>sed -i 's/^\([[:space:]]*tag:\).*/\1 "latest"/' envs/dev/values.yaml
+git commit -am "test: tag latest (doit être refusé)" &amp;&amp; git push</code></pre></div>
+      <ul class="explain"><li>ArgoCD essaie d'appliquer ce commit et Gatekeeper refuse le Deployment. L'application passe en <b>Sync failed</b> et les anciens pods continuent de tourner : aucune interruption.</li></ul>
+      <figure data-shot="26-argocd-sync-failed.png" data-what="Interface ArgoCD : demo-api-dev en Sync failed, message admission webhook validation.gatekeeper.sh denied… [no-latest-tag]"><img src="captures/26-argocd-sync-failed.png" alt="ArgoCD en Sync failed à cause de Gatekeeper"><figcaption>Le détail de la synchronisation : le Service reste <code>Synced</code>, le Deployment est <code>SyncFailed</code> mais toujours <code>Healthy</code>.</figcaption></figure>
+      <figure data-shot="26b-argocd-outofsync-latest.png" data-what="Interface ArgoCD : demo-api-dev OutOfSync / Sync failed, mêmes pods qu'avant"><img src="captures/26b-argocd-outofsync-latest.png" alt="ArgoCD OutOfSync et Sync failed, pods inchangés"><figcaption>Vue d'ensemble : l'application est <code>OutOfSync</code>, mais les pods sont les mêmes qu'avant. Aucune interruption.</figcaption></figure>
+
+      <div class="cmd"><pre><code>git revert --no-edit HEAD &amp;&amp; git push</code></pre></div>
+      <ul class="explain"><li><code>git revert</code> crée un nouveau commit qui annule le précédent. L'historique reste intact, et ArgoCD revient à un état valide.</li></ul>
+      <figure data-shot="27-git-revert.png" data-what="Terminal : git revert puis git push"><img src="captures/27-git-revert.png" alt="git revert et git push"><figcaption>Le retour arrière est un commit comme un autre.</figcaption></figure>
+      <figure data-shot="27b-revient-a-la-normale.png" data-what="Interface ArgoCD : demo-api-dev Synced / Healthy sur le commit de revert"><img src="captures/27b-revient-a-la-normale.png" alt="ArgoCD revenu à Synced après le revert"><figcaption>ArgoCD revient à <code>Synced</code> sur le commit de revert.</figcaption></figure>
+    </li>
+
+    <!-- 10 -->
+    <li class="step" id="etape-10">
+      <span class="node" aria-hidden="true">10</span>
+      <h3>Auto-remédiation : le cluster revient toujours à Git</h3>
+      <p class="goal">Avec <code>selfHeal: true</code>, ArgoCD annule toute modification faite directement dans le cluster.</p>
+
+      <div class="cmd"><pre><code>kubectl get pods -n app-dev -w        <span class="c"># terminal 1 : observer</span>
+
+kubectl scale deployment demo-api -n app-dev --replicas=5      <span class="c"># terminal 2</span>
+kubectl delete deployment demo-api -n app-dev
+kubectl label deployment demo-api -n app-dev owner=pirate --overwrite</code></pre></div>
+      <ul class="explain">
+        <li>Trois dérives volontaires : plus de réplicas que prévu, Deployment supprimé, label modifié.</li>
+        <li>À chaque fois, ArgoCD détecte l'écart (<b>OutOfSync</b>) et réapplique l'état décrit dans Git. Il est abonné aux changements de l'API Kubernetes : la correction prend environ une seconde, si vite que l'interface n'affiche jamais l'état OutOfSync.</li>
+      </ul>
+      <figure data-shot="28-drift-scale.png" data-what="Terminal : kubectl scale --replicas=5 puis la liste des pods : 5 pods créés puis 3 terminés, retour à 2"><img src="captures/28-drift-scale.png" alt="Passage à 5 réplicas puis retour à 2"><figcaption>5 réplicas demandés à la main : les 3 pods en trop sont supprimés avant même d'avoir démarré. Les 2 pods d'origine ne sont pas touchés.</figcaption></figure>
+      <div class="cmd"><pre><code>kubectl get events -n argocd --field-selector involvedObject.name=demo-api-dev --sort-by=.lastTimestamp | tail -n 8</code></pre></div>
+      <ul class="explain"><li>Les événements gardent la trace de chaque correction : <code>--field-selector</code> ne retient que ceux de l'application <code>demo-api-dev</code>, triés par date.</li></ul>
+      <figure data-shot="29-argocd-selfheal-events.png" data-what="Terminal : événements ArgoCD Synced -> OutOfSync, Initiated automated sync, sync succeeded"><img src="captures/29-argocd-selfheal-events.png" alt="Événements ArgoCD de la correction automatique"><figcaption>Le journal de la correction : <code>Synced → OutOfSync</code>, synchronisation automatique, retour à <code>Synced</code>, le tout en une seconde.</figcaption></figure>
+      <figure data-shot="30-delete-recreate.png" data-what="Terminal : kubectl delete deployment demo-api, puis kubectl get deploy -n app-dev montrant le Deployment recréé (AGE de quelques secondes)"><img src="captures/30-delete-recreate.png" alt="Deployment recréé après suppression"><figcaption>Le Deployment supprimé est recréé à partir de Git (<code>0/2</code> à 9 s, <code>2/2</code> à 35 s).</figcaption></figure>
+      <figure data-shot="30b-drift-label.png" data-what="Terminal : label owner modifié en pirate puis revenu à aliou-thiam"><img src="captures/30b-drift-label.png" alt="Label owner rétabli par ArgoCD"><figcaption>Un label de traçabilité modifié à la main (<code>owner=pirate</code>) est rétabli en quelques secondes.</figcaption></figure>
+      <figure data-shot="31-argocd-history.png" data-what="Interface ArgoCD : demo-api-dev, panneau History and rollback"><img src="captures/31-argocd-history.png" alt="Historique des synchronisations ArgoCD"><figcaption>L'historique des déploiements : chaque version vient d'un commit Git, appliqué par la synchronisation automatique, et peut être restaurée en un clic.</figcaption></figure>
+
+      <div class="key"><p><b>Ce qu'il faut retenir.</b> Le cluster n'est jamais la source de vérité. Une modification manuelle, même faite par un administrateur, ne survit pas : pour changer durablement quelque chose, il faut passer par Git, donc par l'historique et la revue.</p></div>
+    </li>
+    </ol>
+  </div>
+</section>
+
+<!-- ================= DIFFICULTÉS ================= -->
+<section class="block" id="difficultes">
+  <div class="wrap">
+    <h2 class="title">Ce qui a coincé, et comment je l'ai réglé</h2>
+    <p class="intro">Les vrais problèmes rencontrés pendant la réalisation, et deux points délicats anticipés dès la conception.</p>
+    <div class="issues">
+      <div class="issue">
+        <div><span class="sym">"step-bump-tag" exited with code 128</span><h3>La CI construit l'image mais ne peut pas pousser dans Git</h3><p>Le clone du dépôt env réussit, puis le <code>git push</code> échoue. Tekton relance la tâche deux fois (<code>retries: 2</code>), sans succès : l'erreur n'est pas passagère.</p></div>
+        <div class="fix"><p>Le token utilisé par la CI n'avait pas le droit d'écriture sur le dépôt recréé. Un dépôt supprimé puis recréé est un nouveau dépôt pour GitHub. J'ai vérifié les droits par l'API (<code>"push": true</code>), recréé le token avec <em>Contents : Read and write</em>, puis mis à jour le Secret Kubernetes de la CI.</p>
+          <figure data-shot="extra-retries-puis-succes.png" data-what="Terminal : pods de l'exécution en échec (update-env en Error, retry1, retry2) puis de l'exécution réussie"><img src="captures/extra-retries-puis-succes.png" alt="Exécution en échec avec deux réessais, puis exécution réussie"><figcaption>Les deux réessais automatiques en échec, puis l'exécution réussie après la correction.</figcaption></figure>
+        </div>
+      </div>
+      <div class="issue">
+        <div><span class="sym">Unable to load data: revision main must be resolved</span><h3>ArgoCD ne lit plus les dépôts</h3><p>Juste après le changement de token, toutes les applications passent en <code>Unknown</code>, et le commit de la CI n'est jamais déployé.</p></div>
+        <div class="fix"><p>ArgoCD utilisait encore l'ancien token, révoqué. Même sur un dépôt public, GitHub refuse une requête qui porte des identifiants invalides. J'ai mis à jour les Secrets de dépôt d'ArgoCD, puis forcé une relecture (<code>refresh=hard</code>). Leçon : quand on révoque un secret, il faut lister tous ses consommateurs. Mieux encore, un token en lecture seule pour ArgoCD, distinct de celui de la CI.</p></div>
+      </div>
+      <div class="issue">
+        <div><span class="sym">Resource not accessible by personal access token (createPullRequest)</span><h3>Impossible d'ouvrir la Pull Request</h3><p><code>gh</code> utilisait le token de la CI, présent dans l'environnement, au lieu de mon compte.</p></div>
+        <div class="fix"><p>Le moindre privilège fonctionne comme prévu : le token de la CI peut pousser du code, pas ouvrir de Pull Request. <code>env -u GITHUB_TOKEN gh pr create</code> retire la variable pour cette seule commande, et <code>gh</code> utilise alors mon compte. Un token par usage.</p></div>
+      </div>
+      <div class="issue">
+        <div><span class="sym">HTTP 503 … fatal: expected 'packfile'</span><h3>Une panne réseau passagère</h3><p>Lors d'un premier essai, GitHub a répondu « service indisponible » pendant le clone du dépôt env.</p></div>
+        <div class="fix"><p>Erreur temporaire, pas un problème de droits. J'ai ajouté <code>retries: 2</code> aux tâches qui contactent GitHub, en passant par Git : ArgoCD a mis la pipeline à jour dans le cluster.</p></div>
+      </div>
+      <div class="issue">
+        <div><span class="sym">bind: address already in use</span><h3>L'API répond avec l'ancienne version</h3><p>Après la promotion, <code>curl</code> renvoie encore <code>"version": "init"</code>.</p></div>
+        <div class="fix"><p>Un ancien <code>kubectl port-forward</code> tournait encore dans un autre terminal, accroché à un pod d'avant la mise à jour. Un port-forward vise un seul pod et ne suit pas le Service. Je l'ai arrêté, puis relancé dans une boucle <code>while true</code> qui le reconnecte automatiquement.</p></div>
+      </div>
+      <div class="issue">
+        <div><span class="sym">Password authentication is not supported</span><h3>Le premier push est refusé</h3><p>GitHub n'accepte plus les mots de passe pour Git en HTTPS.</p></div>
+        <div class="fix"><p>Authentification par <code>gh auth login</code>, qui sert de gestionnaire d'identifiants à Git, et token fine-grained limité aux deux dépôts pour la CI.</p></div>
+      </div>
+      <div class="issue">
+        <div><span class="sym">no matches for kind "K8sDisallowedTags"</span><h3>Ordre de création des règles Gatekeeper (anticipé)</h3><p>Une Constraint ne peut exister qu'une fois créé le type défini par son ConstraintTemplate.</p></div>
+        <div class="fix"><p>Sync waves ArgoCD (templates avant contraintes), option <code>SkipDryRunOnMissingResource</code> et réessais automatiques de synchronisation.</p></div>
+      </div>
+      <div class="issue">
+        <div><span class="sym">kaniko : projet archivé (juin 2025)</span><h3>Construire l'image sans démon Docker (anticipé)</h3><p>L'outil de référence n'est plus maintenu par Google.</p></div>
+        <div class="fix"><p>Version figée <code>v1.24.0</code>, la dernière publiée, choix documenté dans le code. Alternatives identifiées : fork communautaire de Kaniko ou Buildah.</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= COMPÉTENCES ================= -->
+<section class="block" id="competences">
+  <div class="wrap">
+    <h2 class="title">Ce que ce projet démontre</h2>
+    <ul class="skills">
+      <li>Concevoir une chaîne CI/CD en modèle GitOps pull, avec séparation des dépôts code et environnements.</li>
+      <li>Écrire une pipeline Tekton (Tasks, Pipeline, résultats partagés, workspaces, réessais).</li>
+      <li>Construire des images dans Kubernetes sans privilèges, avec Kaniko et un registre privé.</li>
+      <li>Orchestrer des déploiements multi-environnements avec ArgoCD (App of Apps, sync waves, selfHeal, prune).</li>
+      <li>Empaqueter une application avec Helm et des valeurs par environnement.</li>
+      <li>Écrire des politiques en Rego avec OPA Gatekeeper et les tester hors cluster.</li>
+      <li>Gérer les secrets proprement : rien dans Git, un token par usage, au moindre privilège, et savoir qui les consomme.</li>
+      <li>Diagnostiquer des erreurs réelles d'authentification, de réseau et d'ordonnancement.</li>
+    </ul>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Aliou THIAM, élève ingénieur SID, Polytech Diamniadio (UAM), 2025–2026</span>
+    <a href="https://aliou-thiam.info/">Retour au portfolio</a>
+  </div>
+</footer>
+
+<script>
+/* Captures manquantes : affiche un encadré indiquant le fichier attendu */
+document.querySelectorAll('figure[data-shot] img').forEach(function(img){
+  function missing(){
+    var fig = img.closest('figure');
+    var box = document.createElement('div');
+    box.className = 'shot-missing';
+    box.innerHTML = 'Capture à ajouter : <code>captures/' + fig.dataset.shot + '</code><br>' + fig.dataset.what;
+    img.replaceWith(box);
+  }
+  if (img.complete && img.naturalWidth === 0) { missing(); return; }
+  img.addEventListener('error', missing);
+  /* clic sur une capture : ouverture en taille réelle */
+  var link = document.createElement('a');
+  link.href = img.getAttribute('src'); link.target = '_blank'; link.rel = 'noopener';
+  link.setAttribute('aria-label', 'Ouvrir la capture en taille réelle : ' + img.alt);
+  img.parentNode.insertBefore(link, img); link.appendChild(img);
+});
+
+/* Boutons Copier sur les blocs de commandes */
+document.querySelectorAll('.cmd').forEach(function(block){
+  var btn = document.createElement('button');
+  btn.type = 'button'; btn.className = 'copy'; btn.textContent = 'Copier';
+  btn.addEventListener('click', function(){
+    var text = block.querySelector('code').innerText.split('\n').map(function(l){return l.replace(/\s+#.*$/, '');}).join('\n').trim();
+    navigator.clipboard.writeText(text).then(function(){
+      btn.textContent = 'Copié';
+      setTimeout(function(){ btn.textContent = 'Copier'; }, 1500);
+    });
+  });
+  block.appendChild(btn);
+});
+
+/* Démo de réconciliation */
+(function(){
+  var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var wait = reduce ? 0 : 1600;
+  var status = document.getElementById('recon-status');
+  var log = document.getElementById('recon-log');
+  var rep = document.getElementById('live-replicas');
+  var owner = document.getElementById('live-owner');
+  var bDrift = document.getElementById('btn-drift');
+  var bLatest = document.getElementById('btn-latest');
+  function lock(v){ bDrift.disabled = v; bLatest.disabled = v; }
+  function setStatus(txt, cls){ status.textContent = txt; status.className = 'status' + (cls ? ' ' + cls : ''); }
+
+  bDrift.addEventListener('click', function(){
+    lock(true);
+    rep.textContent = '5'; owner.textContent = 'pirate';
+    rep.className = owner.className = 'v bad';
+    setStatus('OutOfSync', 'drift');
+    log.textContent = 'kubectl scale --replicas=5 et un label modifié : le cluster ne correspond plus à Git.';
+    setTimeout(function(){
+      setStatus('Syncing', 'wait');
+      log.textContent = 'ArgoCD détecte l\u2019écart et réapplique l\u2019état décrit dans Git (selfHeal)…';
+      setTimeout(function(){
+        rep.textContent = '2'; owner.textContent = 'aliou-thiam';
+        rep.className = owner.className = 'v good';
+        setStatus('Synced');
+        log.textContent = 'Retour à 2 réplicas et au bon label, sans intervention humaine.';
+        setTimeout(function(){ rep.className = owner.className = 'v'; lock(false); }, wait);
+      }, wait);
+    }, wait);
+  });
+
+  bLatest.addEventListener('click', function(){
+    lock(true);
+    setStatus('Refusé', 'drift');
+    log.textContent = 'kubectl run test --image=nginx:latest : refusé par Gatekeeper [no-latest-tag] [only-internal-registry]. Le cluster reste inchangé.';
+    setTimeout(function(){ setStatus('Synced'); lock(false); }, wait * 2);
+  });
+})();
+</script>
+</body>
+</html>
